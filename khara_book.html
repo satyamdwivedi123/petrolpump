@@ -158,6 +158,7 @@
     <div class="card">
       <h3>Add Entry</h3>
       <label>Select User</label>
+      <input type="search" id="entrySearch" placeholder="Search by name or phone..." oninput="populateEntryDropdown()">
       <select id="entryUser"></select>
 
       <div class="type-toggle">
@@ -203,6 +204,7 @@
       <table><thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Note</th><th>Balance</th><th>Bill</th></tr></thead>
         <tbody id="udLedger"></tbody>
       </table>
+      <button class="btn danger" id="deleteUserBtn" style="margin-top:16px" onclick="deleteUser()">Delete user</button>
     </div>
   </div>
 
@@ -298,7 +300,11 @@ function loadUsers(forEntry) {
 
 function populateEntryDropdown() {
   const sel = document.getElementById('entryUser');
-  sel.innerHTML = currentUsers.map(u => '<option value="' + u.UserID + '">' + u.Name + ' (' + (u.Phone || 'no phone') + ')</option>').join('');
+  const q = document.getElementById('entrySearch').value.trim().toLowerCase();
+  const selected = sel.value;
+  const list = currentUsers.filter(u => u.Name.toLowerCase().includes(q) || String(u.Phone).includes(q));
+  sel.innerHTML = list.map(u => '<option value="' + u.UserID + '">' + u.Name + ' (' + (u.Phone || 'no phone') + ')</option>').join('') || '<option value="">No matching user</option>';
+  if (list.some(u => String(u.UserID) === selected)) sel.value = selected;
 }
 
 function renderUserList() {
@@ -313,7 +319,7 @@ function renderUserList() {
     return '<div class="user-row" onclick="openUserDetail(\'' + u.UserID + '\')">' +
       '<span>' + u.Name + '<br><small style="color:var(--muted)">' + (u.Phone || '') + '</small></span>' +
       '<span class="' + balClass + '">' + balText + '</span></div>';
-  }).join('') || '<p style="color:var(--muted)">No users yet. Create one in "New User".</p>';
+  }).join('') || '<p style="color:var(--muted)">' + (q ? 'No matching user.' : 'No users yet. Create one in "New User".') + '</p>';
 }
 
 function openUserDetail(userId) {
@@ -341,6 +347,29 @@ function openUserDetail(userId) {
 
 function closeUserDetail() {
   document.getElementById('userDetailCard').style.display = 'none';
+}
+
+// ---------- DELETE USER ----------
+function deleteUser() {
+  const userId = document.getElementById('userDetailCard').dataset.userId;
+  const u = currentUsers.find(x => String(x.UserID) === userId);
+  if (!u) return;
+  const amt = '₹' + Math.abs(u.Balance).toLocaleString('en-IN');
+  const warn = u.Balance > 0 ? '\n\nWARNING: they still owe you ' + amt + '.'
+             : u.Balance < 0 ? '\n\nWARNING: they have an advance of ' + amt + ' with you.' : '';
+  if (!confirm('Delete ' + u.Name + '?' + warn)) return;
+  const btn = document.getElementById('deleteUserBtn');
+  btn.disabled = true;
+  showMsg('Deleting...', 'loading');
+  callAPI('deleteUser', { userId: userId }).then(function () {
+    showMsg('User deleted.', 'success');
+    closeUserDetail();
+    currentUsers = currentUsers.filter(x => String(x.UserID) !== userId);
+    renderUserList();
+    loadDashboard();
+  }).catch(onError).finally(function () {
+    btn.disabled = false;
+  });
 }
 
 // ---------- NEW USER ----------
