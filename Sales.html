@@ -1,0 +1,144 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Oil Sales</title>
+<script src="config.js"></script>
+
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  *{box-sizing:border-box}
+  body{font:16px Figtree,system-ui,sans-serif;margin:0;background:#f3f5ee;color:#1e2a1c}
+  h1,h2,.big{font-family:'Bricolage Grotesque',system-ui,sans-serif}
+  nav{position:sticky;top:0;z-index:2;display:flex;gap:6px;justify-content:center;padding:10px;background:#203a27}
+  nav a{padding:10px 18px;border-radius:30px;color:#dfe8d8;text-decoration:none;white-space:nowrap;transition:.2s}
+  nav a:hover{background:#31513a}
+  nav a.on{background:#f2b705;color:#1e2a1c;font-weight:600}
+  main{max-width:900px;margin:auto;padding:20px 16px 90px}
+  h1{font-size:32px;margin:8px 0 18px}
+  .box{background:#fff;border:1px solid #e0e5d8;border-radius:16px;padding:18px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px;margin-top:16px}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:16px}
+  .big{font-size:28px;font-weight:700;display:block}
+  .muted{color:#66735f;font-size:14px}
+  .bar{height:8px;border-radius:8px;background:#ecefe6;margin:10px 0;overflow:hidden}
+  .bar i{display:block;height:100%;background:#f2b705;transition:width .4s}
+  .low{color:#b3261e}.low .bar i{background:#d9483b}
+  label{display:block;margin:14px 0 0;font-weight:600}
+  input{width:100%;margin-top:5px;padding:12px;font:inherit;border:1px solid #cbd3c1;border-radius:10px;background:#fff}
+  input:focus,button:focus-visible,a:focus-visible{outline:3px solid #f2b705;outline-offset:1px}
+  button{padding:11px 18px;font:600 16px Figtree,system-ui,sans-serif;border:0;border-radius:10px;background:#203a27;color:#fff;cursor:pointer;transition:.15s}
+  button:hover{filter:brightness(1.25)}button:active{transform:scale(.97)}
+  button:disabled{opacity:.6;cursor:wait}
+  button.soft{background:#e9eee1;color:#1e2a1c}
+  .wide{width:100%;margin-top:18px}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .chip{background:#fff;color:#1e2a1c;border:1px solid #cbd3c1}
+  .chip.on{background:#f2b705;border-color:#f2b705}
+  .scroll{overflow-x:auto}
+  table{width:100%;border-collapse:collapse}
+  th,td{padding:10px;border-bottom:1px solid #e6eadf;text-align:left}
+  #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);padding:12px 20px;border-radius:30px;color:#fff;box-shadow:0 8px 24px #0004;z-index:3}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<script>
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+  const money = n => '₹' + Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+  let timer;
+
+  // Pop-up message at the bottom
+  function say(text, bad) {
+    let t = $('toast');
+    if (!t) { t = document.body.appendChild(document.createElement('div')); t.id = 'toast'; t.setAttribute('role', 'status'); }
+    t.textContent = text;
+    t.style.background = bad ? '#b3261e' : '#2e6b3a';
+    t.hidden = false;
+    clearTimeout(timer);
+    timer = setTimeout(() => t.hidden = true, 4000);
+  }
+
+  // Calls a function in Code.gs through the web app URL in config.js
+  async function run(fn, arg, done, button) {
+    if (typeof APPSSCRIPT_URL === 'undefined' || !APPSSCRIPT_URL.endsWith('/exec')) return say('Paste your web app URL in config.js', true);
+    const label = button && button.textContent;
+    if (button) { button.disabled = true; button.textContent = 'Saving…'; }
+    try {
+      const res = await fetch(APPSSCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ key: APP_KEY, fn, arg }) });
+      const r = await res.json();
+      if (!r.ok) throw new Error(r.error);
+      if (button) { button.disabled = false; button.textContent = label; }
+      done(r.data);
+    } catch (e) {
+      if (button) { button.disabled = false; button.textContent = label; }
+      say(e instanceof TypeError || e instanceof SyntaxError ? 'Could not confirm. Check config.js and your deployment, and check the Sheet before saving again.' : e.message, true);
+    }
+  }
+</script>
+</head><body>
+<nav id="menu"></nav>
+<script>
+const STOCK_LINK = 'Stock.html', PURCHASE_LINK = 'Purchase.html', SALES_LINK = 'Sales.html';
+
+document.getElementById('menu').innerHTML = [['Stock', STOCK_LINK, 'Stock'], ['Purchase', PURCHASE_LINK, 'Purchase'], ['Daily sale', SALES_LINK, 'Sales']]
+  .map(([text, link, page]) => `<a class="${page === 'Sales' ? 'on' : ''}" ${link ? 'href="' + link + '"' : ''}>${text}</a>`).join('');
+</script><main>
+<h1>Daily sale</h1>
+<form class="box" onsubmit="save();return false" oninput="calc()">
+  <div class="row" id="oils">Loading oils…</div>
+  <label>Take from<select id="place" required style="display:block;width:100%;margin-top:5px;padding:12px;font:inherit;border-radius:10px"><option value="0">Cell room</option><option value="1">Glass store</option><option value="2">Store</option><option value="3">Others</option></select></label>
+  <label for="units">Units sold</label>
+  <div class="row" style="flex-wrap:nowrap">
+    <button type="button" class="soft" onclick="step(-1)" aria-label="One less">−</button>
+    <input id="units" type="number" min="0.01" step="any" value="1" required>
+    <button type="button" class="soft" onclick="step(1)" aria-label="One more">+</button>
+  </div>
+  <label>Selling price per unit (₹)<input id="price" type="number" min="0" step="any" required></label>
+  <p><span class="big" id="total">₹0</span><span id="left" class="muted"></span></p>
+  <button class="wide" id="btn">Record sale</button>
+</form>
+<h2 id="sum">Today's sales</h2>
+<div class="box scroll"><table>
+  <thead><tr><th>Oil type</th><th>Units</th><th>Price</th><th>Total</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table></div>
+<script>
+  let stock = [], chosen = null;
+  const oil = () => stock.find(o => o.name === chosen);
+
+  function chips() {
+    $('oils').innerHTML = stock.map((o, i) =>
+      `<button type="button" class="chip ${o.name === chosen ? 'on' : ''}" onclick="pick(${i})" ${o.units > 0 ? '' : 'disabled'}>${esc(o.name)} (${o.units})</button>`
+    ).join('') || 'No oil yet. Add it on the Purchase screen.';
+  }
+
+  function pick(i) { chosen = stock[i].name; $('price').value = stock[i].price; chips(); calc(); }
+
+  function step(n) { $('units').value = Math.max(1, Number($('units').value) + n); calc(); }
+
+  function calc() {
+    const o = oil(), u = Number($('units').value);
+    $('total').textContent = money(u * Number($('price').value));
+    const have = o ? o.places[$('place').value] : 0;
+    const over = o && u > have;
+    $('left').textContent = !o ? 'Choose an oil above' : over ? `Only ${have} units here` : `${+(have - u).toFixed(2)} units will remain here`;
+    $('left').className = over ? 'low' : 'muted';
+    $('btn').disabled = !o || over;
+  }
+
+  function load(data) {
+    stock = data.stock;
+    chips();
+    $('rows').innerHTML = data.sales.slice().reverse().map(s =>
+      `<tr><td>${esc(s.name)}</td><td>${s.units}</td><td>${money(s.price)}</td><td>${money(s.total)}</td></tr>`
+    ).join('') || '<tr><td colspan="4">No sales yet today.</td></tr>';
+    $('sum').textContent = "Today's sales: " + money(data.sales.reduce((t, s) => t + Number(s.total), 0));
+    calc();
+  }
+
+  function save() {
+    if (!oil()) return say('Choose an oil type', true);
+    run('addSale', { name: chosen, place: $('place').value, units: $('units').value, price: $('price').value },
+      data => { $('units').value = 1; load(data); say('Sale recorded'); }, $('btn'));
+  }
+
+  calc();
+  run('getSalesData', null, load);
+</script>
+</main></body></html>
